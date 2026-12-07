@@ -1,0 +1,7 @@
+// Alert: one user triggers many shield blocks in a short window (probing, or a compromised account).
+AppTraces
+| where TimeGenerated > ago(15m) and Message == "guardrail"
+| where tostring(Properties["guardrail.layer"]) in ("shield", "input") and tostring(Properties["guardrail.decision"]) == "block"
+| summarize blocks = count(), first = min(TimeGenerated), last = max(TimeGenerated)
+    by user = tostring(Properties["enduser.pseudo.id"])
+| where blocks >= 5

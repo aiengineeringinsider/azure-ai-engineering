@@ -1,0 +1,8 @@
+Senior Azure AI Engineer (synthetic example: insurance carrier)
+Design and build retrieval-augmented generation (RAG) services on Azure OpenAI and Azure AI Search.
+Productionize Python FastAPI services on Azure Container Apps with managed identity and private endpoints.
+Automate claims document extraction with Document Intelligence and Service Bus.
+Own evaluation pipelines and observability with Application Insights.
+Preferred qualifications
+Experience with Microsoft Foundry Agent Service or Semantic Kernel.
+Terraform or Bicep infrastructure as code.

@@ -1,0 +1,37 @@
+<!-- Section 14.2: API Management as the AI gateway in front of the Foundry endpoint.
+     Every call is authenticated, screened for prompt attacks and harmful content,
+     limited per caller in tokens, and measured. The backend uses APIM's managed identity. -->
+<policies>
+  <inbound>
+    <base />
+    <validate-azure-ad-token tenant-id="{{tenant-id}}" header-name="Authorization"
+                             failed-validation-httpcode="401" output-token-variable-name="jwt">
+      <audiences><audience>{{gateway-app-id-uri}}</audience></audiences>
+      <required-claims>
+        <claim name="roles" match="any"><value>AI.Invoke</value></claim>
+      </required-claims>
+    </validate-azure-ad-token>
+    <!-- Prompt Shields and the four harm categories, checked before the model sees the request. -->
+    <llm-content-safety backend-id="content-safety" shield-prompt="true">
+      <categories output-type="EightSeverityLevels">
+        <category name="Hate" threshold="4" />
+        <category name="Violence" threshold="4" />
+        <category name="Sexual" threshold="4" />
+        <category name="SelfHarm" threshold="4" />
+      </categories>
+    </llm-content-safety>
+    <!-- Per-application token budget: a runaway agent exhausts its own quota, not the platform's. -->
+    <llm-token-limit counter-key="@(((Jwt)context.Variables[&quot;jwt&quot;]).Claims.GetValueOrDefault(&quot;azp&quot;, &quot;unknown&quot;))"
+                     tokens-per-minute="20000" token-quota="2000000" token-quota-period="Daily"
+                     estimate-prompt-tokens="false" remaining-tokens-header-name="x-remaining-tokens" />
+    <llm-emit-token-metric namespace="ai-gateway">
+      <dimension name="app" value="@(((Jwt)context.Variables[&quot;jwt&quot;]).Claims.GetValueOrDefault(&quot;azp&quot;, &quot;unknown&quot;))" />
+      <dimension name="deployment" value="@(context.Request.MatchedParameters.GetValueOrDefault(&quot;deployment-id&quot;, &quot;&quot;))" />
+    </llm-emit-token-metric>
+    <authentication-managed-identity resource="https://cognitiveservices.azure.com" />
+    <set-backend-service backend-id="foundry" />
+  </inbound>
+  <backend><base /></backend>
+  <outbound><base /></outbound>
+  <on-error><base /></on-error>
+</policies>

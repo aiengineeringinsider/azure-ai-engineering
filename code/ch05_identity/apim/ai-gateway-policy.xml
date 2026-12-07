@@ -1,0 +1,56 @@
+<!--
+  API Management "AI gateway" policy for an Azure OpenAI API (v1 endpoint) in
+  front of one or more Foundry resources. Callers authenticate with Entra ID;
+  APIM authenticates to the backend with its own managed identity, so no
+  caller ever holds a model key.
+  Named values used: tenant-id, client-app-audience.
+  Backend: "foundry-pool" is a load-balanced backend pool (primary + secondary
+  region) with a circuit breaker defined on the backends.
+-->
+<policies>
+  <inbound>
+    <base />
+    <!-- 1. Who is calling? Validate the caller's Entra ID token. -->
+    <validate-azure-ad-token tenant-id="{{tenant-id}}" output-token-variable-name="jwt">
+      <audiences>
+        <audience>{{client-app-audience}}</audience>
+      </audiences>
+    </validate-azure-ad-token>
+
+    <!-- 2. Per-caller token budget: tokens per minute plus a monthly quota. -->
+    <llm-token-limit
+        counter-key='@(((Jwt)context.Variables["jwt"]).Claims.GetValueOrDefault("azp", "unknown"))'
+        tokens-per-minute="20000"
+        token-quota="5000000"
+        token-quota-period="Monthly"
+        estimate-prompt-tokens="false"
+        remaining-tokens-header-name="x-remaining-tokens" />
+
+    <!-- 3. Meter usage by calling application for showback and dashboards. -->
+    <llm-emit-token-metric namespace="ai-gateway">
+      <dimension name="API ID" />
+      <dimension name="Backend ID" />
+      <dimension name="CallerApp" value='@(((Jwt)context.Variables["jwt"]).Claims.GetValueOrDefault("azp", "unknown"))' />
+    </llm-emit-token-metric>
+
+    <!-- 4. Call the model with APIM's managed identity, not a key. -->
+    <authentication-managed-identity resource="https://cognitiveservices.azure.com" />
+    <set-backend-service backend-id="foundry-pool" />
+  </inbound>
+  <backend>
+    <!-- Retry once on throttling or transient errors; the pool picks a healthy backend. -->
+    <retry condition="@(context.Response.StatusCode == 429 || context.Response.StatusCode >= 500)"
+           count="1" interval="1" first-fast-retry="true">
+      <forward-request buffer-request-body="true" />
+    </retry>
+  </backend>
+  <outbound>
+    <base />
+    <set-header name="x-served-by-backend" exists-action="override">
+      <value>@(context.Request.Url.Host)</value>
+    </set-header>
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

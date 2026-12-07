@@ -1,0 +1,8 @@
+// 429s and latency of model calls by deployment: the first query to run when users report slowness.
+AppDependencies
+| where TimeGenerated > ago(6h)
+| where tostring(Properties["gen_ai.operation.name"]) == "chat"
+| extend model = tostring(Properties["gen_ai.request.model"])
+| summarize calls = count(), throttled = countif(ResultCode == "429"), failed = countif(not(Success)),
+            p95_ms = percentile(DurationMs, 95) by model, bin(TimeGenerated, 5m)
+| extend throttle_rate = round(todouble(throttled) / calls, 3)

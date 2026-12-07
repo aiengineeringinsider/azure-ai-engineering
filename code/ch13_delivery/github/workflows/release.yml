@@ -1,0 +1,135 @@
+# Release: one image, built once, evaluated in dev, promoted by digest to production
+# behind a required-reviewer environment, then rolled out as a canary with automatic rollback.
+name: release
+on:
+  push:
+    branches: [main]
+    paths: ["code/**", "!code/ch13_delivery/terraform/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release            # never two releases at once; a newer push waits
+  cancel-in-progress: false
+
+env:
+  REPOSITORY: ragchat
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: dev
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      tag: ${{ steps.push.outputs.tag }}
+      long-canary: ${{ steps.impact.outputs.canary-long }}
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0 }
+      - id: impact
+        run: python code/ch13_delivery/delivery/impact.py ${{ github.event.before }} >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: push
+        run: |
+          TAG=$(cat code/VERSION)-${GITHUB_SHA::7}
+          az acr build -r "${{ vars.ACR_NAME }}" -t "$REPOSITORY:$TAG" -f code/ch09_rag/Dockerfile code \
+            --build-arg APP_VERSION="$TAG" --no-logs -o none
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "digest=$(az acr repository show -n ${{ vars.ACR_NAME }} --image $REPOSITORY:$TAG --query digest -o tsv)" >> "$GITHUB_OUTPUT"
+
+  dev:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -r code/ch12_observability/platform/requirements.txt azure-monitor-query
+      - name: Deploy and shift all traffic (dev has no users to protect)
+        run: |
+          az containerapp update -g ${{ vars.RG }} -n ${{ vars.APP }} \
+            --image "${{ vars.ACR_NAME }}.azurecr.io/$REPOSITORY@${{ needs.build.outputs.digest }}" \
+            --revision-suffix "${{ needs.build.outputs.tag }}" -o none
+          az containerapp ingress traffic set -g ${{ vars.RG }} -n ${{ vars.APP }} --revision-weight latest=100 -o none
+      - name: Full evaluation with judges (release gate)
+        working-directory: code
+        env:
+          RAG_API_URL: https://${{ vars.APP_FQDN }}
+          RAG_API_SCOPE: ${{ vars.RAG_API_SCOPE }}
+          CHAT_DEPLOYMENT: ${{ vars.CHAT_DEPLOYMENT }}
+          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          EVAL_STORAGE_URL: ${{ vars.EVAL_STORAGE_URL }}
+          APP_BUILD: ${{ needs.build.outputs.tag }}
+        run: python -m ch12_observability.platform.job ch12_observability/platform/suites/support-rag.yml
+
+  prod:
+    needs: [build, dev]
+    runs-on: ubuntu-latest
+    environment: prod                  # required reviewers + wait timer configured on the environment
+    timeout-minutes: 360
+    env:
+      RG: ${{ vars.RG }}
+      APP: ${{ vars.APP }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -r code/ch12_observability/platform/requirements.txt azure-monitor-query
+      - name: Import the evaluated image by digest (no rebuild)
+        run: |
+          az acr import -n "${{ vars.ACR_NAME }}" --source "${{ vars.DEV_ACR_NAME }}.azurecr.io/$REPOSITORY@${{ needs.build.outputs.digest }}" \
+            -t "$REPOSITORY:${{ needs.build.outputs.tag }}" --force -o none
+      - name: Create the canary revision with no traffic
+        id: rev
+        run: |
+          STABLE=$(az containerapp ingress traffic show -g $RG -n $APP --query "[?weight==\`100\`].revisionName | [0]" -o tsv)
+          # Pin traffic to the stable revision BY NAME first: with 'latest revision' routing,
+          # the new revision would receive 100% the moment it becomes ready.
+          az containerapp ingress traffic set -g $RG -n $APP --revision-weight "$STABLE=100" -o none
+          SUFFIX=$(cd code && python -m ch13_delivery.delivery.version suffix "${{ needs.build.outputs.tag }}")
+          az containerapp update -g $RG -n $APP --revision-suffix "$SUFFIX" \
+            --image "${{ vars.ACR_NAME }}.azurecr.io/$REPOSITORY@${{ needs.build.outputs.digest }}" -o none
+          az containerapp revision label add -g $RG -n $APP --label canary --revision "$APP--$SUFFIX" --yes -o none
+          echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
+          echo "canary=$APP--$SUFFIX" >> "$GITHUB_OUTPUT"
+      - name: Smoke evaluation against the canary label (no user traffic yet)
+        working-directory: code
+        env:
+          RAG_API_URL: https://${{ vars.APP }}---canary.${{ vars.ENV_DOMAIN }}
+          RAG_API_SCOPE: ${{ vars.RAG_API_SCOPE }}
+          CHAT_DEPLOYMENT: ${{ vars.CHAT_DEPLOYMENT }}
+          EVAL_STORAGE_URL: ${{ vars.EVAL_STORAGE_URL }}
+          APP_BUILD: ${{ needs.build.outputs.tag }}
+        run: python -m ch12_observability.platform.job ch12_observability/platform/suites/support-rag.yml --fast
+      - name: Progressive rollout with automatic rollback
+        working-directory: code
+        run: |
+          python -m ch13_delivery.delivery.canary --resource-group $RG --app $APP \
+            --stable "${{ steps.rev.outputs.stable }}" --canary "${{ steps.rev.outputs.canary }}" \
+            --workspace-id "${{ vars.LOG_ANALYTICS_WORKSPACE_ID }}" \
+            $([ "${{ needs.build.outputs.long-canary }}" = "true" ] && echo --long)
+      - name: Keep the previous revision for fast rollback, deactivate older ones
+        if: success()
+        run: |
+          az containerapp revision label add -g $RG -n $APP --label previous --revision "${{ steps.rev.outputs.stable }}" --yes -o none
+          for R in $(az containerapp revision list -g $RG -n $APP --query "[?properties.active && properties.trafficWeight==\`0\`].name" -o tsv); do
+            [ "$R" = "${{ steps.rev.outputs.stable }}" ] || az containerapp revision deactivate -g $RG -n $APP --revision "$R" -o none
+          done

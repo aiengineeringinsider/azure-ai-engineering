@@ -1,0 +1,11 @@
+// Continuous (online) evaluation results, recorded as gen_ai.evaluation.result events
+// (OpenTelemetry GenAI semantic conventions) in the connected Application Insights.
+AppTraces
+| where TimeGenerated > ago(7d)
+| where Message == "gen_ai.evaluation.result" or tostring(Properties["event.name"]) == "gen_ai.evaluation.result"
+| extend evaluator = tostring(Properties["gen_ai.evaluation.name"]),
+         score     = todouble(Properties["gen_ai.evaluation.score.value"]),
+         label     = tostring(Properties["gen_ai.evaluation.score.label"]),
+         agent     = tostring(Properties["gen_ai.agent.name"])
+| summarize samples = count(), avg_score = avg(score), fail_share = countif(label in ("fail", "unsafe")) * 1.0 / count()
+    by agent, evaluator, bin(TimeGenerated, 1d)

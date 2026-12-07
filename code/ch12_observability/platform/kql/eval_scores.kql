@@ -1,0 +1,10 @@
+// Offline evaluation results published by the Project 5 runner (metric app.eval.score),
+// one line per suite and metric, with the latest value and the change from 7 days ago.
+AppMetrics
+| where TimeGenerated > ago(14d) and Name == "app.eval.score"
+| extend suite = tostring(Properties["eval.suite"]), metric = tostring(Properties["eval.metric"]),
+         value = Sum / ItemCount
+| summarize arg_max(TimeGenerated, value),
+            week_ago = take_anyif(value, TimeGenerated between (ago(8d) .. ago(6d))) by suite, metric
+| project suite, metric, latest = value, week_ago, change = value - week_ago
+| order by suite asc, metric asc

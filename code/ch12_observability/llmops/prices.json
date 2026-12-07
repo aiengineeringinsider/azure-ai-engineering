@@ -1,0 +1,9 @@
+{
+  "version": "2026-12-placeholder",
+  "note": "Placeholder USD prices per 1M tokens. Replace with your price sheet (Azure pricing calculator or your agreement).",
+  "deployments": {
+    "gpt-5-mini": {"input_per_1m": 0.25, "output_per_1m": 2.00, "cached_input_per_1m": 0.025},
+    "gpt-5": {"input_per_1m": 1.25, "output_per_1m": 10.00, "cached_input_per_1m": 0.125},
+    "text-embedding-3-large": {"input_per_1m": 0.13, "output_per_1m": 0.0}
+  }
+}

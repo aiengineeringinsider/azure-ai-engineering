@@ -1,0 +1,9 @@
+// Guardrail decisions by layer and reason, last 24 hours (span events -> AppTraces).
+AppTraces
+| where TimeGenerated > ago(24h) and Message == "guardrail"
+| extend layer = tostring(Properties["guardrail.layer"]), decision = tostring(Properties["guardrail.decision"]),
+         reason = tostring(Properties["guardrail.reason"]), agent = tostring(Properties["app.agent.name"])
+| where decision != "allow"
+| summarize events = count(), users = dcount(tostring(Properties["enduser.pseudo.id"]))
+    by layer, decision, reason = substring(reason, 0, 60), bin(TimeGenerated, 1h)
+| order by TimeGenerated desc, events desc

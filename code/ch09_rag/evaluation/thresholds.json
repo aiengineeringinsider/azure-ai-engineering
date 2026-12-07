@@ -1,0 +1,10 @@
+{
+  "recall@5": 0.85,
+  "mrr": 0.70,
+  "context_precision": 0.70,
+  "groundedness": 4.0,
+  "relevance": 4.0,
+  "abstention_accuracy": 1.0,
+  "latency_p95_ms": 6000,
+  "cost_per_100_questions_usd": 1.50
+}

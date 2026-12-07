@@ -1,0 +1,27 @@
+# Green deployment of a registered MLflow model, with production data collection on.
+#   az ml online-deployment create -f deployment-green.yml --all-traffic false
+#   az ml online-endpoint update -n claims-risk --mirror-traffic "green=10"     # shadow first
+#   az ml online-endpoint update -n claims-risk --traffic "blue=90 green=10"    # then canary
+$schema: https://azuremlschemas.azureedge.net/latest/managedOnlineDeployment.schema.json
+name: green
+endpoint_name: claims-risk
+model: azureml:claims-risk@latest     # pin an explicit version in CI, for example azureml:claims-risk:7
+code_configuration:
+  code: .
+  scoring_script: score.py
+environment:
+  image: mcr.microsoft.com/azureml/openmpi4.1.0-ubuntu22.04:latest
+  conda_file: ../conda.yml
+instance_type: Standard_DS3_v2
+instance_count: 2
+data_collector:
+  sampling_rate: 1.0                  # lower it for high-volume endpoints
+  collections:
+    model_inputs:
+      enabled: 'True'
+    model_outputs:
+      enabled: 'True'
+request_settings:
+  request_timeout_ms: 5000
+liveness_probe:
+  initial_delay: 30

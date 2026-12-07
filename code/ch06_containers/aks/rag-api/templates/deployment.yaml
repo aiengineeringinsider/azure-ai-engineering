@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rag-api.name" . }}
+  labels: {{- include "rag-api.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5          # `helm rollback` / `kubectl rollout undo` need history
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "rag-api.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rag-api.selector" . | nindent 8 }}
+        azure.workload.identity/use: "true"   # webhook injects the federated token
+    spec:
+      serviceAccountName: {{ include "rag-api.name" . }}
+      terminationGracePeriodSeconds: 30
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "rag-api.selector" . | nindent 14 }}
+      containers:
+        - name: api
+          image: {{ include "rag-api.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [ { name: http, containerPort: {{ .Values.service.targetPort }} } ]
+          env:
+            - { name: APP_VERSION, value: {{ .Values.image.tag | quote }} }
+            {{- range $k, $v := .Values.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ "ALL" ] } }
+          startupProbe:   { httpGet: { path: /readyz, port: http }, periodSeconds: 3, failureThreshold: 20 }
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 10 }
+          livenessProbe:  { httpGet: { path: /healthz, port: http }, periodSeconds: 15 }
+          resources:
+            requests: {{- toYaml .Values.resources.requests | nindent 14 }}
+            limits:
+              {{- with .Values.resources.limits }}{{ toYaml . | nindent 14 }}{{- end }}
+              {{- if .Values.gpu.enabled }}
+              nvidia.com/gpu: {{ .Values.gpu.count }}   # GPUs are requested via limits
+              {{- end }}
+          volumeMounts: [ { name: tmp, mountPath: /tmp } ]
+      volumes: [ { name: tmp, emptyDir: {} } ]
+      {{- if .Values.gpu.enabled }}
+      nodeSelector: { accelerator: nvidia }
+      tolerations:
+        - { key: sku, operator: Equal, value: gpu, effect: NoSchedule }
+      {{- else }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}

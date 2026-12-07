@@ -1,0 +1,7 @@
+azure-functions>=1.21
+azure-identity==1.27.1
+azure-storage-blob>=12.23
+azure-ai-documentintelligence>=1.0
+azure-search-documents==12.1.0
+openai==3.65.0
+pydantic-settings>=2.5

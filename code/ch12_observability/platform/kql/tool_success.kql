@@ -1,0 +1,10 @@
+// Tool reliability by tool and outcome. A policy refusal (Chapter 10) is not a tool failure.
+AppDependencies
+| where TimeGenerated > ago(1d)
+| where Name startswith "execute_tool" or tostring(Properties["gen_ai.operation.name"]) == "execute_tool"
+| extend tool    = coalesce(tostring(Properties["gen_ai.tool.name"]), trim_start("execute_tool ", Name)),
+         outcome = coalesce(tostring(Properties["tool.outcome"]), iff(Success, "ok", "error"))
+| summarize calls = count(), ok = countif(outcome == "ok"), errors = countif(outcome == "error"),
+            refused = countif(outcome == "refused"), p95_ms = percentile(DurationMs, 95) by tool
+| extend success_rate = round(todouble(ok) / max_of(calls - refused, 1), 3)
+| order by success_rate asc

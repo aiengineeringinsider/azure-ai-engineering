@@ -1,0 +1,6 @@
+apiVersion: v2
+name: rag-api
+description: Containerized RAG API (Azure AI Foundry Engineer, Chapter 6)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

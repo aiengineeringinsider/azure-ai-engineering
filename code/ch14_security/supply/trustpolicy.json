@@ -1,0 +1,12 @@
+{
+  "version": "1.0",
+  "trustPolicies": [
+    {
+      "name": "research-images",
+      "registryScopes": ["crresearchprod.azurecr.io/research-api", "crresearchprod.azurecr.io/research-worker"],
+      "signatureVerification": { "level": "strict" },
+      "trustStores": ["ca:release-signing"],
+      "trustedIdentities": ["x509.subject: CN=research-release, O=Contoso, C=US"]
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+# Only the companion code is published. Ignore everything at the root
+# except the code folder and these repository files.
+/*
+!/code/
+!/README.md
+!/LICENSE
+!/.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+local.settings.json
+.azure/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+*_override.tf
+
+# Bicep / build output
+*.json.bak
+dist/
+build/
+mlruns/
+mlflow.db
+*.sqlite
+*.db
+*.log
+out/
+output/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

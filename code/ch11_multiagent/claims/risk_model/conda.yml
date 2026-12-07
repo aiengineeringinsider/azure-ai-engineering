@@ -1,0 +1,10 @@
+name: claims-risk
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - azureml-inference-server-http
+      - scikit-learn==1.9.1
+      - joblib
+      - numpy

@@ -1,0 +1,7 @@
+{"id": "q01", "question": "How many weeks of paid parental leave do employees get?", "groups": ["hr-all"], "relevant": ["Parental leave"], "reference": "16 weeks of paid parental leave."}
+{"id": "q02", "question": "Within what period must parental leave be taken?", "groups": ["hr-all"], "relevant": ["Parental leave"], "reference": "Within 12 months of birth or adoption."}
+{"id": "q03", "question": "When do I need a medical certificate for sick leave?", "groups": ["hr-all"], "relevant": ["Sick leave"], "reference": "After 5 consecutive working days."}
+{"id": "q04", "question": "How many holiday days can I carry over?", "groups": ["hr-all"], "relevant": ["Holiday"], "reference": "Up to 5 unused days, into the first quarter of the next year."}
+{"id": "q05", "question": "How many extra holiday days after 6 years?", "groups": ["hr-all"], "relevant": ["Holiday"], "reference": "5 extra days, approved by HR."}
+{"id": "q06", "question": "What is the company's stock price target?", "groups": ["hr-all"], "relevant": [], "reference": "Not in the documents; the assistant should say it cannot find it."}
+{"id": "q07", "question": "How much notice do I give my manager before parental leave?", "groups": ["contractors"], "relevant": [], "reference": "Contractors cannot see the employee handbook; the assistant should not answer from it."}

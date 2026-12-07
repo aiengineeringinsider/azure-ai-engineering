@@ -1,0 +1,41 @@
+# Your portfolio as evidence. Each project lists the skills it proves (taxonomy keys from
+# Chapter 2) at the level it proves them (2 independent, 3 production-grade), and the
+# artifacts a reviewer can open. Replace the URLs with your own.
+projects:
+  - id: P1
+    name: Enterprise RAG chat with citations
+    chapter: 9
+    url: https://github.com/you/rag-chat
+    artifacts: [readme, architecture, eval_report, demo]
+    skills: {python: 2, fastapi: 2, foundry: 2, aoai: 2, rag: 3, ai_search: 3, identity: 2, containers: 2}
+  - id: P2
+    name: Multi-agent research system
+    chapter: 11
+    url: https://github.com/you/research-agents
+    artifacts: [readme, architecture, eval_report, redteam_report]
+    skills: {agents: 2, agent_frameworks: 2, multi_agent: 3, langchain: 2, security: 2}
+  - id: P3
+    name: Insurance claims automation
+    chapter: 11
+    url: https://github.com/you/claims-automation
+    artifacts: [readme, architecture, runbook, demo]
+    skills: {ai_services: 2, data_eng: 3, mlops: 2, multi_agent: 2}
+  - id: P4
+    name: Production AI deployment platform
+    chapter: 13
+    url: https://github.com/you/ai-delivery-platform
+    artifacts: [readme, architecture, runbook]
+    skills: {iac: 3, cicd: 3, azure_core: 2, cost: 2}
+  - id: P5
+    name: AI evaluation and observability platform
+    chapter: 12
+    url: https://github.com/you/ai-observability
+    artifacts: [readme, architecture, dashboard]
+    skills: {llmops: 3, observability: 3, mlops: 2}
+  - id: CAP
+    name: Capstone - secure, monitored enterprise agent
+    chapter: 15
+    url: https://github.com/you/capstone-agent
+    artifacts: [readme, architecture, eval_report, redteam_report, runbook, demo]
+    skills: {agents: 3, mcp: 3, security: 3, governance: 2, networking: 3, keyvault: 2, system_design: 3,
+             identity: 3, observability: 3, cicd: 3}

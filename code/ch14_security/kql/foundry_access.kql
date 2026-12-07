@@ -1,0 +1,7 @@
+// Who called the Foundry resource, from where, with what result (diagnostic logs).
+AzureDiagnostics
+| where TimeGenerated > ago(7d) and ResourceProvider == "MICROSOFT.COGNITIVESERVICES"
+| where Category in ("Audit", "RequestResponse")
+| summarize calls = count(), failures = countif(toint(ResultSignature) >= 400)
+    by Category, OperationName, CallerIPAddress, Resource
+| order by calls desc

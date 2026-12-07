@@ -1,0 +1,60 @@
+# Model monitoring schedule: az ml schedule create -f monitor.yml
+# Compares production inputs/outputs (collected by score.py) with the training data asset.
+$schema: http://azureml/sdk-2-0/Schedule.json
+name: claims-risk-monitoring
+display_name: Claims risk model monitoring
+trigger:
+  type: recurrence
+  frequency: day
+  interval: 1
+  schedule:
+    hours: 4
+    minutes: 0
+create_monitor:
+  compute:
+    instance_type: standard_e4s_v3
+    runtime_version: "3.4"
+  monitoring_target:
+    ml_task: classification
+    endpoint_deployment_id: azureml:claims-risk:green
+  monitoring_signals:
+    feature_drift:
+      type: data_drift
+      reference_data:
+        input_data:
+          path: azureml:claims-history:2026-12
+          type: mltable
+        data_context: training
+        data_column_names:
+          target_column: needs_review
+      features:
+        top_n_feature_importance: 5
+      alert_enabled: true
+      metric_thresholds:
+        numerical:
+          jensen_shannon_distance: 0.05
+        categorical:
+          pearsons_chi_squared_test: 0.02
+    score_drift:
+      type: prediction_drift
+      reference_data:
+        input_data:
+          path: azureml:claims-history:2026-12
+          type: mltable
+        data_context: training
+        data_column_names:
+          target_column: needs_review
+      alert_enabled: true
+      metric_thresholds:
+        numerical:
+          jensen_shannon_distance: 0.05
+    input_quality:
+      type: data_quality
+      alert_enabled: true
+      metric_thresholds:
+        numerical:
+          null_value_rate: 0.01
+          out_of_bounds_rate: 0.02
+  alert_notification:
+    emails:
+      - claims-ml-oncall@contoso.com

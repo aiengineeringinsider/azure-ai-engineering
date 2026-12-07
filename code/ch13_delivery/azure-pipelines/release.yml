@@ -1,0 +1,92 @@
+# Azure DevOps equivalent of github/workflows/release.yml: build once, evaluate in dev,
+# promote the same digest to prod after approval, canary with automatic rollback.
+trigger:
+  branches: { include: [main] }
+  paths: { include: [code], exclude: [code/ch13_delivery/terraform] }
+pr: none
+
+variables:
+  - group: ragchat-release        # ACR names, app names, workspace ID, eval settings
+  - name: repository
+    value: ragchat
+
+stages:
+  - stage: build
+    jobs:
+      - job: build
+        pool: { vmImage: ubuntu-latest }
+        steps:
+          - task: AzureCLI@2
+            name: img
+            inputs:
+              azureSubscription: sc-ragchat-dev      # workload identity federation
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                TAG=$(cat code/VERSION)-$(echo $(Build.SourceVersion) | cut -c1-7)
+                az acr build -r $(DEV_ACR_NAME) -t $(repository):$TAG -f code/ch09_rag/Dockerfile code \
+                  --build-arg APP_VERSION=$TAG --no-logs -o none
+                DIGEST=$(az acr repository show -n $(DEV_ACR_NAME) --image $(repository):$TAG --query digest -o tsv)
+                echo "##vso[task.setvariable variable=tag;isOutput=true]$TAG"
+                echo "##vso[task.setvariable variable=digest;isOutput=true]$DIGEST"
+
+  - stage: dev
+    dependsOn: build
+    variables:
+      tag: $[ stageDependencies.build.build.outputs['img.tag'] ]
+      digest: $[ stageDependencies.build.build.outputs['img.digest'] ]
+    jobs:
+      - deployment: deploy_and_evaluate
+        environment: ragchat-dev
+        pool: { vmImage: ubuntu-latest }
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: AzureCLI@2
+                  inputs:
+                    azureSubscription: sc-ragchat-dev
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az containerapp update -g $(DEV_RG) -n $(DEV_APP) --revision-suffix $(tag) \
+                        --image $(DEV_ACR_NAME).azurecr.io/$(repository)@$(digest) -o none
+                      az containerapp ingress traffic set -g $(DEV_RG) -n $(DEV_APP) --revision-weight latest=100 -o none
+                      pip install -q -r code/ch12_observability/platform/requirements.txt
+                      cd code && RAG_API_URL=https://$(DEV_APP_FQDN) APP_BUILD=$(tag) \
+                        python -m ch12_observability.platform.job ch12_observability/platform/suites/support-rag.yml
+
+  - stage: prod
+    dependsOn: [build, dev]
+    variables:
+      tag: $[ stageDependencies.build.build.outputs['img.tag'] ]
+      digest: $[ stageDependencies.build.build.outputs['img.digest'] ]
+    jobs:
+      - deployment: canary
+        environment: ragchat-prod          # approvals configured on the environment
+        timeoutInMinutes: 360
+        pool: { vmImage: ubuntu-latest }
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: AzureCLI@2
+                  inputs:
+                    azureSubscription: sc-ragchat-prod
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      az acr import -n $(PROD_ACR_NAME) --source $(DEV_ACR_NAME).azurecr.io/$(repository)@$(digest) \
+                        -t $(repository):$(tag) --force -o none
+                      STABLE=$(az containerapp ingress traffic show -g $(PROD_RG) -n $(PROD_APP) \
+                        --query "[?weight==\`100\`].revisionName | [0]" -o tsv)
+                      az containerapp ingress traffic set -g $(PROD_RG) -n $(PROD_APP) --revision-weight "$STABLE=100" -o none
+                      SUFFIX=$(cd code && python -m ch13_delivery.delivery.version suffix $(tag))
+                      az containerapp update -g $(PROD_RG) -n $(PROD_APP) --revision-suffix $SUFFIX \
+                        --image $(PROD_ACR_NAME).azurecr.io/$(repository)@$(digest) -o none
+                      pip install -q -r code/ch12_observability/platform/requirements.txt azure-monitor-query
+                      cd code && python -m ch13_delivery.delivery.canary --resource-group $(PROD_RG) --app $(PROD_APP) \
+                        --stable "$STABLE" --canary "$(PROD_APP)--$SUFFIX" --workspace-id $(PROD_WORKSPACE_ID)

@@ -1,0 +1,13 @@
+fastapi==0.162.7
+uvicorn[standard]>=0.30
+pydantic>=2.9
+pydantic-settings>=2.5
+openai==3.65.0
+azure-identity==1.27.1
+azure-search-documents==12.1.0
+azure-cosmos==4.17.1
+azure-servicebus>=7.13
+azure-monitor-opentelemetry==1.8.12
+agent-framework-core==1.26.0
+agent-framework-foundry==1.16.2
+agent-framework-orchestrations==1.4.2

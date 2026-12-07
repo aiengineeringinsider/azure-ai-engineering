@@ -1,0 +1,89 @@
+# Infrastructure: plan once, review the saved plan, apply exactly that plan.
+# dev applies automatically after merge; prod waits for the environment's reviewers.
+name: infra
+on:
+  push:
+    branches: [main]
+    paths: ["code/ch13_delivery/terraform/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: false       # never cancel an apply halfway
+
+jobs:
+  plan:
+    strategy:
+      matrix: { env: [dev, prod] }
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.env }}-plan      # plan identity: read-only, no reviewers
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "true"
+    defaults:
+      run: { working-directory: code/ch13_delivery/terraform/stack }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v4
+        with: { terraform_version: "~1.14", terraform_wrapper: false }
+      - run: terraform init -input=false -lockfile=readonly -backend-config=../envs/${{ matrix.env }}.backend.hcl
+      - run: |
+          terraform plan -input=false -var-file=../envs/${{ matrix.env }}.tfvars \
+            -var subscription_id=$ARM_SUBSCRIPTION_ID -out=tfplan
+          terraform show -json tfplan > plan.json
+          python ../../delivery/plan_guard.py plan.json
+          terraform show -no-color tfplan >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tfplan-${{ matrix.env }}
+          path: code/ch13_delivery/terraform/stack/tfplan
+          retention-days: 5
+
+  apply-dev:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "true"
+    defaults:
+      run: { working-directory: code/ch13_delivery/terraform/stack }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v4
+        with: { terraform_version: "~1.14", terraform_wrapper: false }
+      - uses: actions/download-artifact@v8
+        with: { name: tfplan-dev, path: code/ch13_delivery/terraform/stack }
+      - run: terraform init -input=false -lockfile=readonly -backend-config=../envs/dev.backend.hcl
+      - run: terraform apply -input=false tfplan        # a stale plan fails instead of applying something else
+
+  apply-prod:
+    needs: apply-dev
+    runs-on: ubuntu-latest
+    environment: prod                  # required reviewers read the plan in the run summary
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "true"
+    defaults:
+      run: { working-directory: code/ch13_delivery/terraform/stack }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v4
+        with: { terraform_version: "~1.14", terraform_wrapper: false }
+      - uses: actions/download-artifact@v8
+        with: { name: tfplan-prod, path: code/ch13_delivery/terraform/stack }
+      - run: terraform init -input=false -lockfile=readonly -backend-config=../envs/prod.backend.hcl
+      - run: terraform apply -input=false tfplan

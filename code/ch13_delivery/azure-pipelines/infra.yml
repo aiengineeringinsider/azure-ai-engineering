@@ -1,0 +1,66 @@
+# Azure DevOps equivalent of github/workflows/infra.yml.
+# Service connections use workload identity federation (no secrets). Approvals and checks are
+# configured on the 'ragchat-prod' environment in Azure DevOps, not in YAML.
+trigger:
+  branches: { include: [main] }
+  paths: { include: [code/ch13_delivery/terraform] }
+pr: none
+
+variables:
+  - group: ragchat-infra          # AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, *_SC_ID, *_CLIENT_ID
+  - name: tfDir
+    value: code/ch13_delivery/terraform/stack
+
+stages:
+  - ${{ each env in split('dev,prod', ',') }}:
+      - stage: plan_${{ env }}
+        displayName: Plan ${{ env }}
+        jobs:
+          - job: plan
+            pool: { vmImage: ubuntu-latest }
+            steps:
+              - script: |
+                  terraform init -input=false -lockfile=readonly -backend-config=../envs/${{ env }}.backend.hcl
+                  terraform plan -input=false -var-file=../envs/${{ env }}.tfvars \
+                    -var subscription_id=$(AZURE_SUBSCRIPTION_ID) -out=tfplan
+                  terraform show -json tfplan > plan.json
+                  python ../../delivery/plan_guard.py plan.json
+                workingDirectory: $(tfDir)
+                displayName: terraform plan
+                env:
+                  ARM_USE_OIDC: "true"
+                  ARM_CLIENT_ID: $(PLAN_${{ upper(env) }}_CLIENT_ID)
+                  ARM_TENANT_ID: $(AZURE_TENANT_ID)
+                  ARM_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+                  ARM_OIDC_AZURE_SERVICE_CONNECTION_ID: $(PLAN_${{ upper(env) }}_SC_ID)
+                  ARM_OIDC_REQUEST_TOKEN: $(System.AccessToken)     # lets the provider refresh the ID token
+              - publish: $(tfDir)/tfplan
+                artifact: tfplan-${{ env }}
+
+      - stage: apply_${{ env }}
+        displayName: Apply ${{ env }}
+        dependsOn: plan_${{ env }}
+        jobs:
+          - deployment: apply
+            environment: ragchat-${{ env }}          # prod: approvals and business-hours check
+            pool: { vmImage: ubuntu-latest }
+            strategy:
+              runOnce:
+                deploy:
+                  steps:
+                    - checkout: self
+                    - download: current
+                      artifact: tfplan-${{ env }}
+                    - script: |
+                        cp $(Pipeline.Workspace)/tfplan-${{ env }}/tfplan .
+                        terraform init -input=false -lockfile=readonly -backend-config=../envs/${{ env }}.backend.hcl
+                        terraform apply -input=false tfplan
+                      workingDirectory: $(tfDir)
+                      displayName: terraform apply (the reviewed plan, nothing else)
+                      env:
+                        ARM_USE_OIDC: "true"
+                        ARM_CLIENT_ID: $(DEPLOY_${{ upper(env) }}_CLIENT_ID)
+                        ARM_TENANT_ID: $(AZURE_TENANT_ID)
+                        ARM_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+                        ARM_OIDC_AZURE_SERVICE_CONNECTION_ID: $(DEPLOY_${{ upper(env) }}_SC_ID)
+                        ARM_OIDC_REQUEST_TOKEN: $(System.AccessToken)

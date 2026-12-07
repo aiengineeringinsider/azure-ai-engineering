@@ -1,0 +1,11 @@
+# Versioned data asset: az ml data create -f data.yml
+# A new labelled extract gets a new version; pipelines pin the version they trained on.
+$schema: https://azuremlschemas.azureedge.net/latest/data.schema.json
+name: claims-history
+version: "2026-12"
+type: mltable
+path: data/          # MLTable file + claims_history.csv
+description: Labelled claims (features from Chapter 11, label needs_review). No direct identifiers.
+tags:
+  owner: claims-data-science
+  pii: none

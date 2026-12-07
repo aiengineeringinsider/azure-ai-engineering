@@ -1,0 +1,144 @@
+# Pull request checks for the AI application repository (copy to .github/workflows/).
+# Required status checks on main: test, iac-plan, eval-gate.
+name: ci
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write          # OIDC token for Azure; no secrets are stored
+  pull-requests: write     # post the plan and evaluation summaries
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      unit: ${{ steps.impact.outputs.unit }}
+      prompt-lock: ${{ steps.impact.outputs.prompt-lock }}
+      eval-fast: ${{ steps.impact.outputs.eval-fast }}
+      eval-full: ${{ steps.impact.outputs.eval-full }}
+      iac-plan: ${{ steps.impact.outputs.iac-plan }}
+      image: ${{ steps.impact.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6          # pin to a full commit SHA in your repository
+        with: { fetch-depth: 0 }
+      - id: impact
+        run: python code/ch13_delivery/delivery/impact.py origin/${{ github.base_ref }} >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "${{ env.PYTHON_VERSION }}", cache: pip, cache-dependency-path: code/requirements.txt }
+      - run: pip install -r code/requirements.txt
+      - name: Unit tests
+        working-directory: code
+        run: python -m pytest tests -q
+      - name: Prompt versions match the lock file
+        working-directory: code
+        run: |
+          python - <<'PY'
+          from ch12_observability.llmops.prompts import PromptRegistry
+          problems = PromptRegistry().check()
+          print(*problems, sep="\n")
+          raise SystemExit(1 if problems else 0)
+          PY
+
+  iac-plan:
+    needs: changes
+    if: needs.changes.outputs.iac-plan == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { env: [dev, prod] }
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}     # read-only identity, subject pull_request
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "true"
+    defaults:
+      run: { working-directory: code/ch13_delivery/terraform/stack }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v4
+        with: { terraform_version: "~1.14", terraform_wrapper: false }
+      - run: terraform fmt -check -recursive ..
+      - run: terraform init -input=false -lockfile=readonly -backend-config=../envs/${{ matrix.env }}.backend.hcl
+      - run: terraform validate
+      - name: Plan without a state lock (pull requests never write state)
+        run: |
+          terraform plan -input=false -lock=false -var-file=../envs/${{ matrix.env }}.tfvars \
+            -var subscription_id=$ARM_SUBSCRIPTION_ID -out=tfplan -detailed-exitcode || [ $? -eq 2 ]
+          terraform show -no-color tfplan > plan.txt
+          terraform show -json tfplan > plan.json
+          python ../../delivery/plan_guard.py plan.json         # blocks deletes of stateful resources
+      - uses: actions/upload-artifact@v7
+        with: { name: "plan-${{ matrix.env }}", path: code/ch13_delivery/terraform/stack/plan.txt }
+
+  eval-gate:
+    needs: [changes, test]
+    if: needs.changes.outputs.eval-fast == 'true' || needs.changes.outputs.eval-full == 'true'
+    runs-on: ubuntu-latest
+    environment: dev-preview            # its own identity: can create revisions in dev only
+    env:
+      RG: rg-ragchat-dev
+      APP: ca-ragchat-dev-api
+      LABEL: pr-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: actions/setup-python@v6
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - run: pip install -r code/ch12_observability/platform/requirements.txt
+      - name: Build the candidate image in the dev registry
+        id: build
+        run: |
+          TAG=pr-${{ github.event.pull_request.number }}-${GITHUB_SHA::7}
+          az acr build -r "${{ vars.ACR_NAME }}" -t "ragchat:$TAG" -f code/ch09_rag/Dockerfile code --no-logs -o none
+          DIGEST=$(az acr repository show -n "${{ vars.ACR_NAME }}" --image "ragchat:$TAG" --query digest -o tsv)
+          echo "image=${{ vars.ACR_NAME }}.azurecr.io/ragchat@$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Deploy as a zero-traffic revision with a label
+        id: rev
+        run: |
+          SUFFIX=$LABEL-${GITHUB_SHA::7}
+          REV="$APP--$SUFFIX"
+          STABLE=$(az containerapp ingress traffic show -g $RG -n $APP --query "[?weight==\`100\`].revisionName | [0]" -o tsv)
+          az containerapp ingress traffic set -g $RG -n $APP --revision-weight "$STABLE=100" -o none   # pin by name first
+          az containerapp update -g $RG -n $APP --image "${{ steps.build.outputs.image }}" \
+            --revision-suffix "$SUFFIX" -o none
+          az containerapp ingress traffic set -g $RG -n $APP --revision-weight "$STABLE=100" "$REV=0" -o none
+          az containerapp revision label add -g $RG -n $APP --label $LABEL --revision $REV --yes -o none
+          DOMAIN=$(az containerapp env show -g $RG -n cae-ragchat-dev --query properties.defaultDomain -o tsv)
+          echo "url=https://$APP---$LABEL.$DOMAIN" >> "$GITHUB_OUTPUT"
+          echo "revision=$REV" >> "$GITHUB_OUTPUT"
+      - name: Evaluation gate (Project 5 runner)
+        working-directory: code
+        env:
+          RAG_API_URL: ${{ steps.rev.outputs.url }}
+          RAG_API_SCOPE: ${{ vars.RAG_API_SCOPE }}
+          CHAT_DEPLOYMENT: ${{ vars.CHAT_DEPLOYMENT }}
+          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          EVAL_STORAGE_URL: ${{ vars.EVAL_STORAGE_URL }}
+          APP_BUILD: ${{ github.sha }}
+        run: |
+          FAST=$([ "${{ needs.changes.outputs.eval-full }}" = "true" ] || echo --fast)
+          python -m ch12_observability.platform.job ch12_observability/platform/suites/support-rag.yml $FAST
+      - name: Remove the preview revision
+        if: always() && steps.rev.outputs.revision != ''
+        run: |
+          az containerapp revision label remove -g $RG -n $APP --label $LABEL -o none || true
+          az containerapp revision deactivate -g $RG -n $APP --revision ${{ steps.rev.outputs.revision }} -o none || true

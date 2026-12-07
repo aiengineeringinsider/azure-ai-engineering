@@ -1,0 +1,25 @@
+// Cost per request and per tenant for the last day, production traffic only.
+// Only 'chat' spans are counted: invoke_agent spans repeat the totals of their children.
+// Keep this price table in step with llmops/prices.json (placeholders; use your price sheet).
+let prices = datatable(model: string, in_per_1m: real, cached_per_1m: real, out_per_1m: real) [
+    "gpt-5-mini", 0.25, 0.025, 2.00,
+    "gpt-5",      1.25, 0.125, 10.00
+];
+AppDependencies
+| where TimeGenerated > ago(1d)
+| where tostring(Properties["gen_ai.operation.name"]) == "chat"
+| extend rid    = tostring(Properties["app.request_id"]),
+         tenant = tostring(Properties["app.tenant"]),
+         agent  = tostring(Properties["app.agent.name"]),
+         model  = tostring(Properties["gen_ai.response.model"]),
+         tin    = toreal(Properties["gen_ai.usage.input_tokens"]),
+         tcache = toreal(coalesce(Properties["gen_ai.usage.cache_read.input_tokens"], 0)),
+         tout   = toreal(Properties["gen_ai.usage.output_tokens"])
+| where isnotempty(rid) and not(rid startswith "eval-")       // exclude evaluation traffic
+| lookup kind=leftouter prices on model
+| extend usd = (tin - tcache) / 1e6 * in_per_1m + tcache / 1e6 * cached_per_1m + tout / 1e6 * out_per_1m
+| summarize usd = sum(usd), calls = count(), unpriced = countif(isnull(in_per_1m)),
+            tokens = sum(tin + tout) by rid, tenant
+| summarize requests = count(), avg_usd = avg(usd), p95_usd = percentile(usd, 95), total_usd = sum(usd),
+            avg_model_calls = avg(calls), unpriced_calls = sum(unpriced) by tenant
+| order by total_usd desc

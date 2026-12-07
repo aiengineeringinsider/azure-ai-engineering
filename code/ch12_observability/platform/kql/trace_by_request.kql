@@ -1,0 +1,20 @@
+// Every span of one business request, across services, agents, queues, and tools.
+// Spans live in AppRequests (server) and AppDependencies (client/internal) of the
+// workspace behind Application Insights; span attributes are in Properties.
+let rid = "REPLACE_WITH_REQUEST_ID";
+let ops = union AppRequests, AppDependencies
+    | where TimeGenerated > ago(7d)
+    | where tostring(Properties["app.request_id"]) == rid
+    | distinct OperationId;                      // OperationId = W3C trace ID
+union AppRequests, AppDependencies
+| where TimeGenerated > ago(7d) and OperationId in (ops)
+| extend op      = tostring(Properties["gen_ai.operation.name"]),
+         agent   = tostring(Properties["app.agent.name"]),
+         tool    = tostring(Properties["gen_ai.tool.name"]),
+         model   = tostring(Properties["gen_ai.response.model"]),
+         tok_in  = toint(Properties["gen_ai.usage.input_tokens"]),
+         tok_out = toint(Properties["gen_ai.usage.output_tokens"]),
+         outcome = coalesce(tostring(Properties["tool.outcome"]), iff(Success, "ok", "error"))
+| project TimeGenerated, service = AppRoleName, SpanId = Id, ParentId, Name, op, agent, tool, model,
+          tok_in, tok_out, DurationMs, outcome
+| order by TimeGenerated asc

@@ -1,0 +1,25 @@
+# Evaluation suite for Project 1 (enterprise RAG chatbot).
+name: support-rag-golden
+application: project1-rag
+target:
+  kind: http
+  url: ${RAG_API_URL}/chat           # resolved from the environment by the job
+  scope: ${RAG_API_SCOPE}            # Entra app ID URI of the API, for example api://<client-id>/.default
+  model: ${CHAT_DEPLOYMENT}          # deployment the API uses, for cost (prices.json)
+dataset: ch09_rag/evaluation/golden.jsonl
+judges: [groundedness, relevance]    # LLM judges from azure-ai-evaluation; leave empty for a fast run
+concurrency: 4
+thresholds:
+  recall@5: {min: 0.85}
+  mrr: {min: 0.70}
+  citation_rate: {min: 0.95}         # answered questions that cite at least one source
+  abstention_accuracy: {min: 1.0}    # unanswerable questions must be declined
+  groundedness: {min: 4.0}
+  relevance: {min: 4.0}
+  error_rate: {max: 0.0}
+  latency_p95_ms: {max: 6000}
+  cost_per_100_usd: {max: 1.50}
+regression_tolerance:                # allowed drop against the baseline run before the gate fails
+  recall@5: 0.02
+  groundedness: 0.15
+  relevance: 0.15

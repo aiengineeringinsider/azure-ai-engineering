@@ -1,0 +1,109 @@
+{
+ "version": "Notebook/1.0",
+ "items": [
+  {
+   "type": 1,
+   "content": {
+    "json": "## AI platform health\nProduction traffic only (evaluation requests start with `eval-`). Cost uses placeholder prices: see prices.json."
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "AppRequests\n| where TimeGenerated > ago(1d)\n| summarize requests=count(), failed=countif(not(Success)), p95_ms=percentile(DurationMs,95) by AppRoleName, bin(TimeGenerated, 15m)",
+    "size": 0,
+    "title": "Requests, failures, and p95 latency by service",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "timechart"
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "AppMetrics\n| where TimeGenerated > ago(1d) and Name == \"app.llm.cost\"\n| summarize usd=sum(Sum) by agent=tostring(Properties[\"app.agent.name\"]), bin(TimeGenerated, 1h)",
+    "size": 0,
+    "title": "Model cost per hour by agent (app.llm.cost)",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "barchart"
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "// Cost per request and per tenant for the last day, production traffic only.\n// Only 'chat' spans are counted: invoke_agent spans repeat the totals of their children.\n// Keep this price table in step with llmops/prices.json (placeholders; use your price sheet).\nlet prices = datatable(model: string, in_per_1m: real, cached_per_1m: real, out_per_1m: real) [\n    \"gpt-5-mini\", 0.25, 0.025, 2.00,\n    \"gpt-5\",      1.25, 0.125, 10.00\n];\nAppDependencies\n| where TimeGenerated > ago(1d)\n| where tostring(Properties[\"gen_ai.operation.name\"]) == \"chat\"\n| extend rid    = tostring(Properties[\"app.request_id\"]),\n         tenant = tostring(Properties[\"app.tenant\"]),\n         agent  = tostring(Properties[\"app.agent.name\"]),\n         model  = tostring(Properties[\"gen_ai.response.model\"]),\n         tin    = toreal(Properties[\"gen_ai.usage.input_tokens\"]),\n         tcache = toreal(coalesce(Properties[\"gen_ai.usage.cache_read.input_tokens\"], 0)),\n         tout   = toreal(Properties[\"gen_ai.usage.output_tokens\"])\n| where isnotempty(rid) and not(rid startswith \"eval-\")       // exclude evaluation traffic\n| lookup kind=leftouter prices on model\n| extend usd = (tin - tcache) / 1e6 * in_per_1m + tcache / 1e6 * cached_per_1m + tout / 1e6 * out_per_1m\n| summarize usd = sum(usd), calls = count(), unpriced = countif(isnull(in_per_1m)),\n            tokens = sum(tin + tout) by rid, tenant\n| summarize requests = count(), avg_usd = avg(usd), p95_usd = percentile(usd, 95), total_usd = sum(usd),\n            avg_model_calls = avg(calls), unpriced_calls = sum(unpriced) by tenant\n| order by total_usd desc\n",
+    "size": 0,
+    "title": "Cost per request by tenant",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "table"
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "// Tool reliability by tool and outcome. A policy refusal (Chapter 10) is not a tool failure.\nAppDependencies\n| where TimeGenerated > ago(1d)\n| where Name startswith \"execute_tool\" or tostring(Properties[\"gen_ai.operation.name\"]) == \"execute_tool\"\n| extend tool    = coalesce(tostring(Properties[\"gen_ai.tool.name\"]), trim_start(\"execute_tool \", Name)),\n         outcome = coalesce(tostring(Properties[\"tool.outcome\"]), iff(Success, \"ok\", \"error\"))\n| summarize calls = count(), ok = countif(outcome == \"ok\"), errors = countif(outcome == \"error\"),\n            refused = countif(outcome == \"refused\"), p95_ms = percentile(DurationMs, 95) by tool\n| extend success_rate = round(todouble(ok) / max_of(calls - refused, 1), 3)\n| order by success_rate asc\n",
+    "size": 0,
+    "title": "Tool reliability",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "table"
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "// Latency and model calls per agent, hourly, from invoke_agent spans.\nAppDependencies\n| where TimeGenerated > ago(1d)\n| where tostring(Properties[\"gen_ai.operation.name\"]) == \"invoke_agent\"\n| extend agent = tostring(Properties[\"gen_ai.agent.name\"])\n| summarize runs = count(), p50_ms = percentile(DurationMs, 50), p95_ms = percentile(DurationMs, 95),\n            failures = countif(not(Success)) by agent, bin(TimeGenerated, 1h)\n| order by TimeGenerated asc\n",
+    "size": 0,
+    "title": "Agent latency",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "timechart"
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "// 429s and latency of model calls by deployment: the first query to run when users report slowness.\nAppDependencies\n| where TimeGenerated > ago(6h)\n| where tostring(Properties[\"gen_ai.operation.name\"]) == \"chat\"\n| extend model = tostring(Properties[\"gen_ai.request.model\"])\n| summarize calls = count(), throttled = countif(ResultCode == \"429\"), failed = countif(not(Success)),\n            p95_ms = percentile(DurationMs, 95) by model, bin(TimeGenerated, 5m)\n| extend throttle_rate = round(todouble(throttled) / calls, 3)\n",
+    "size": 0,
+    "title": "Model throttling",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "timechart"
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "// Offline evaluation results published by the Project 5 runner (metric app.eval.score),\n// one line per suite and metric, with the latest value and the change from 7 days ago.\nAppMetrics\n| where TimeGenerated > ago(14d) and Name == \"app.eval.score\"\n| extend suite = tostring(Properties[\"eval.suite\"]), metric = tostring(Properties[\"eval.metric\"]),\n         value = Sum / ItemCount\n| summarize arg_max(TimeGenerated, value),\n            week_ago = take_anyif(value, TimeGenerated between (ago(8d) .. ago(6d))) by suite, metric\n| project suite, metric, latest = value, week_ago, change = value - week_ago\n| order by suite asc, metric asc\n",
+    "size": 0,
+    "title": "Offline evaluation scores",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "table"
+   }
+  },
+  {
+   "type": 3,
+   "content": {
+    "version": "KqlItem/1.0",
+    "query": "// Continuous (online) evaluation results, recorded as gen_ai.evaluation.result events\n// (OpenTelemetry GenAI semantic conventions) in the connected Application Insights.\nAppTraces\n| where TimeGenerated > ago(7d)\n| where Message == \"gen_ai.evaluation.result\" or tostring(Properties[\"event.name\"]) == \"gen_ai.evaluation.result\"\n| extend evaluator = tostring(Properties[\"gen_ai.evaluation.name\"]),\n         score     = todouble(Properties[\"gen_ai.evaluation.score.value\"]),\n         label     = tostring(Properties[\"gen_ai.evaluation.score.label\"]),\n         agent     = tostring(Properties[\"gen_ai.agent.name\"])\n| summarize samples = count(), avg_score = avg(score), fail_share = countif(label in (\"fail\", \"unsafe\")) * 1.0 / count()\n    by agent, evaluator, bin(TimeGenerated, 1d)\n",
+    "size": 0,
+    "title": "Online evaluation results",
+    "queryType": 0,
+    "resourceType": "microsoft.operationalinsights/workspaces",
+    "visualization": "table"
+   }
+  }
+ ],
+ "isLocked": false,
+ "fallbackResourceIds": []
+}

@@ -1,0 +1,6 @@
+AI Solutions Architect (synthetic example: retail bank)
+Define reference architectures for generative AI on Azure with zero-trust networking, Entra ID, and Key Vault.
+Lead system design reviews for high availability, disaster recovery, and responsible AI governance (Azure Policy, Purview).
+Guide teams on Microsoft Foundry, Azure AI Search, and API Management as an AI gateway.
+Preferred
+Azure DevOps pipelines, MLOps with Azure Machine Learning and MLflow.

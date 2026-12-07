@@ -1,0 +1,7 @@
+LLM Engineer, AI Platform (synthetic example: B2B SaaS)
+Build multi-tenant AI agents with tool calling and MCP integrations.
+Python, LangGraph, Azure OpenAI, Cosmos DB, Redis.
+Ship through GitHub Actions with evaluation gates; own cost per request and token budgets.
+Kubernetes (AKS) and Helm.
+Nice to have
+OpenTelemetry tracing, prompt injection defenses.

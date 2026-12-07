@@ -1,0 +1,18 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandComponent.schema.json
+type: command
+name: claims_risk_train
+version: "3"
+display_name: Train claims risk model
+inputs:
+  history: {type: mltable}
+  c: {type: number, default: 1.0}
+outputs:
+  model_output: {type: mlflow_model}
+  metrics_output: {type: uri_folder}
+code: .
+environment:
+  image: mcr.microsoft.com/azureml/openmpi4.1.0-ubuntu22.04:latest
+  conda_file: ../conda.yml
+command: >-
+  python train.py --history ${{inputs.history}} --c ${{inputs.c}}
+  --model_output ${{outputs.model_output}} --metrics_output ${{outputs.metrics_output}}

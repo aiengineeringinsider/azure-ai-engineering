@@ -1,0 +1,43 @@
+# Companion code for "Azure AI Foundry Engineer" -- versions checked December 2026.
+# Install into a virtual environment:  python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+fastapi==0.162.7
+uvicorn[standard]>=0.30
+pydantic>=2.9
+pydantic-settings>=2.5
+httpx>=0.27
+tenacity>=9.0
+openai==3.65.0
+azure-identity==1.27.1
+azure-ai-projects==2.11.0
+azure-search-documents==12.1.0
+azure-keyvault-secrets>=4.9
+azure-storage-blob>=12.23
+azure-cosmos==4.17.1
+azure-servicebus>=7.13
+azure-functions>=1.21
+azure-ai-documentintelligence>=1.0
+azure-ai-contentsafety>=1.0
+azure-ai-evaluation==1.18.12
+azure-monitor-opentelemetry==1.8.12
+agent-framework==1.26.0
+mcp==2.3.0
+langgraph==1.2.25
+langchain-openai>=0.3
+redis>=5.2
+tiktoken>=0.8
+pytest>=8.3
+ruff>=0.7
+redis-entraid>=1.0
+pyjwt[crypto]>=2.9
+scikit-learn==1.9.1
+# Chapter 12
+azure-ai-ml==1.35.2
+mlflow-skinny==3.18.0
+skops>=0.11
+alembic>=1.13              # MLflow 3 local tracking uses a SQLite database
+sqlalchemy>=2.0
+azureml-ai-monitoring>=1.0
+azure-storage-blob>=12.24
+pyyaml>=6.0
+# Chapter 14
+# azure-ai-evaluation[redteam]>=1.18   # live red-team scan (preview); installs PyRIT, Python 3.10-3.13

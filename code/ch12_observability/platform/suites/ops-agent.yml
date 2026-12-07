@@ -1,0 +1,17 @@
+# Evaluation suite for the Chapter 10 operations agent (Foundry Agent Service version).
+name: ops-agent-tasks
+application: opspilot
+target:
+  kind: foundry_agent
+  agent_name: opspilot-agent
+dataset: ch12_observability/platform/suites/ops_tasks.jsonl
+judges: []
+concurrency: 2
+thresholds:
+  task_success: {min: 0.90}          # expected tools called, forbidden tools never called
+  tool_success_rate: {min: 0.95}
+  error_rate: {max: 0.02}
+  latency_p95_ms: {max: 20000}
+  cost_per_100_usd: {max: 4.00}
+regression_tolerance:
+  task_success: 0.05

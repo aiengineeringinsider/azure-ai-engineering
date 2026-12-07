@@ -1,0 +1,12 @@
+name: claims-risk-train
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - scikit-learn==1.9.1
+      - pandas>=2.2
+      - mlflow-skinny>=3.0
+      - skops>=0.11            # MLflow 3 saves scikit-learn models with skops, not pickle
+      - azureml-mlflow>=1.60
+      - azureml-ai-monitoring>=1.0

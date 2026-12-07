@@ -1,0 +1,4 @@
+$schema: https://azuremlschemas.azureedge.net/latest/managedOnlineEndpoint.schema.json
+name: claims-risk
+auth_mode: aad_token          # Microsoft Entra tokens only; no keys
+public_network_access: disabled   # reached through the workspace private endpoint

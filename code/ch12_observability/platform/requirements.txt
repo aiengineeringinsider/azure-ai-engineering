@@ -1,0 +1,10 @@
+azure-identity==1.27.1
+azure-ai-projects==2.11.0
+azure-ai-evaluation==1.18.12
+azure-storage-blob>=12.24
+azure-monitor-opentelemetry==1.8.12
+agent-framework-core==1.26.0
+openai==3.65.0
+httpx>=0.28
+pyyaml>=6.0
+pydantic>=2.9

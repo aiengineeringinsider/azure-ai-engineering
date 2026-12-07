@@ -1,0 +1,17 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandComponent.schema.json
+type: command
+name: claims_risk_evaluate
+version: "3"
+display_name: Gate the candidate model
+inputs:
+  metrics: {type: uri_folder}
+  champion_auc: {type: number, default: -1.0}
+outputs:
+  decision: {type: uri_folder}
+code: .
+environment:
+  image: mcr.microsoft.com/azureml/openmpi4.1.0-ubuntu22.04:latest
+  conda_file: ../conda.yml
+command: >-
+  python evaluate.py --metrics ${{inputs.metrics}} --champion_auc ${{inputs.champion_auc}}
+  --decision ${{outputs.decision}}

@@ -1,0 +1,8 @@
+// Latency and model calls per agent, hourly, from invoke_agent spans.
+AppDependencies
+| where TimeGenerated > ago(1d)
+| where tostring(Properties["gen_ai.operation.name"]) == "invoke_agent"
+| extend agent = tostring(Properties["gen_ai.agent.name"])
+| summarize runs = count(), p50_ms = percentile(DurationMs, 50), p95_ms = percentile(DurationMs, 95),
+            failures = countif(not(Success)) by agent, bin(TimeGenerated, 1h)
+| order by TimeGenerated asc

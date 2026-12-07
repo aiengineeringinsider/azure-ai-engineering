@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rag-api.name" . }}
+  labels: {{- include "rag-api.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "rag-api.selector" . | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.service.port }}, targetPort: http }
